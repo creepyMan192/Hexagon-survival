@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Hexagon Survival</title>
+<style>
+body{margin:0;overflow:hidden;background:#111;color:white;font-family:Arial;}
+canvas{display:block;margin:auto;background:#000;}
+#gameOver{
+  position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-50%);
+  background:rgba(0,0,0,0.85);
+  padding:30px;border-radius:15px;
+  display:none;text-align:center;
+}
+#gameOver h1{color:red;font-size:48px;margin:0 0 15px;}
+#gameOver p{font-size:20px;margin:5px 0;}
+#restartBtn{
+  padding:10px 20px;font-size:18px;
+  background:red;color:white;border:none;border-radius:10px;
+  cursor:pointer;transition:0.2s;
+}
+#restartBtn:hover{background:darkred;}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="1200" height="800"></canvas>
+<div id="gameOver">
+  <h1>GAME OVER</h1>
+  <p id="finalScore"></p>
+  <button id="restartBtn">Restart</button>
+</div>
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+const width=canvas.width, height=canvas.height;
+const border=40;
+
+let keys={}, mouse={x:width/2,y:height/2};
+let player, circles, orbitWeapon, tosses, orangePellets;
+let score, startTime, gameOver, orbitCooldown, tossCooldown, stunEndTime;
+let copperExists=false;
+
+function resetGame(){
+  player={x:width/2,y:height/2,size:20,speed:4};
+  circles=[]; orbitWeapon=null; tosses=[]; orangePellets=[];
+  score=0; startTime=Date.now(); gameOver=false;
+  orbitCooldown=0; tossCooldown=0; stunEndTime=0;
+  copperExists=false;
+  document.getElementById("gameOver").style.display="none";
+}
+
+document.addEventListener("keydown",e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(e.key.toLowerCase()==='f' && Date.now()-orbitCooldown>1000 && !orbitWeapon){
+    orbitCooldown=Date.now();
+    orbitWeapon={angle:0,start:Date.now(),duration:600};
+  }
+  if(e.key.toLowerCase()==='g' && Date.now()-tossCooldown>7000){
+    tossCooldown=Date.now();
+    let dx=mouse.x-player.x,dy=mouse.y-player.y,len=Math.hypot(dx,dy); dx/=len; dy/=len;
+    tosses.push({x:player.x,y:player.y,vx:dx*8,vy:dy*8,angle:0});
+  }
+});
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener("mousemove",e=>{
+  const rect=canvas.getBoundingClientRect();
+  mouse.x=e.clientX-rect.left; mouse.y=e.clientY-rect.top;
+});
+document.getElementById("restartBtn").onclick=()=>resetGame();
+
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function canMove(){return Date.now()>stunEndTime;}
+
+function spawnCircle(type,fromRed=false){
+  let side=Math.floor(Math.random()*4),x,y;
+  if(side===0){x=border;y=Math.random()*(height-border*2)+border;}
+  if(side===1){x=width-border;y=Math.random()*(height-border*2)+border;}
+  if(side===2){x=Math.random()*(width-border*2)+border;y=border;}
+  if(side===3){x=Math.random()*(width-border*2)+border;y=height-border;}
+  if(type==='copper' && copperExists) return;
+  let hp={yellow:1,green:2,purple:3,red:1,white:1,pink:1,orange:1,copper:1}[type]||1;
+  let speed={yellow:1.5,green:1.5,purple:1.5,red:1.4,white:0.8,pink:1,orange:1.2,copper:0.8}[type]||1.5;
+  let c={x,y,type,hp,speed,shield:false};
+  if(fromRed) c.spawnTime=Date.now(); // I-frames
+  if(type==='copper') copperExists=true;
+  circles.push(c);
+}
+
+function update(){
+  if(gameOver) return;
+  let elapsed=(Date.now()-startTime)/1000;
+
+  // Player movement
+  if(canMove()){
+    if(keys['w']) player.y-=player.speed;
+    if(keys['s']) player.y+=player.speed;
+    if(keys['a']) player.x-=player.speed;
+    if(keys['d']) player.x+=player.speed;
+  }
+  player.x=Math.max(border,Math.min(width-border,player.x));
+  player.y=Math.max(border,Math.min(height-border,player.y));
+
+  // Spawn enemies
+  let spawnMultiplier = copperExists ? 2 : 1;
+  if(Math.random()<0.02*spawnMultiplier) spawnCircle('yellow');
+  if(elapsed>10 && Math.random()<0.01*spawnMultiplier) spawnCircle('green');
+  if(elapsed>20 && Math.random()<0.008*spawnMultiplier) spawnCircle('purple');
+  if(elapsed>15 && Math.random()<0.005*spawnMultiplier) spawnCircle('red');
+  if(elapsed>30 && Math.random()<0.003*spawnMultiplier) spawnCircle('white');
+  if(elapsed>20 && Math.random()<0.003*spawnMultiplier) spawnCircle('pink');
+  if(elapsed>10 && Math.random()<0.003*spawnMultiplier) spawnCircle('orange');
+  if(elapsed>20 && !copperExists) spawnCircle('copper');
+
+  // Move enemies
+  circles.forEach(c=>{
+    if(c.type==='white'){
+      if(!c.target || Math.random()<0.01)c.target={x:Math.random()*(width-border*2)+border,y:Math.random()*(height-border*2)+border};
+      let dx=c.target.x-c.x, dy=c.target.y-c.y, len=Math.hypot(dx,dy);
+      if(len>0){dx/=len; dy/=len;}
+      c.x+=dx*c.speed; c.y+=dy*c.speed;
+      if(!c.lastSpawn || Date.now()-c.lastSpawn>2000){for(let i=0;i<3;i++) spawnCircle('yellow'); c.lastSpawn=Date.now();}
+    } else if(c.type==='pink'){
+      let target=circles.find(x=>x!==c && !x.shield);
+      if(target){
+        let dx=target.x-c.x, dy=target.y-c.y, len=Math.hypot(dx,dy); if(len>0){dx/=len;dy/=len;}
+        c.x+=dx*c.speed; c.y+=dy*c.speed;
+        if(len<30 && (!c.lastShield || Date.now()-c.lastShield>7000)){target.shield=true; target.shieldTime=Date.now(); c.lastShield=Date.now();}
+      }
+    } else if(c.type==='orange'){
+      if(!c.targetX || Date.now()-c.lastMove>1500){
+        c.targetX=Math.random()*(width-border*2)+border;
+        c.targetY=Math.random()*(height-border*2)+border;
+        c.lastMove=Date.now();
+      }
+      let dx=c.targetX-c.x, dy=c.targetY-c.y, len=Math.hypot(dx,dy);
+      if(len>0){dx/=len; dy/=len;}
+      c.x+=dx*c.speed; c.y+=dy*c.speed;
+      if(!c.lastShot || Date.now()-c.lastShot>2000){
+        let dxp=player.x-c.x, dyp=player.y-c.y, lenp=Math.hypot(dxp,dyp); dxp/=lenp; dyp/=lenp;
+        orangePellets.push({x:c.x,y:c.y,vx:dxp*6,vy:dyp*6});
+        c.lastShot=Date.now();
+      }
+    } else if(c.type==='copper'){
+      if(!c.targetX || Date.now()-c.lastMove>2000){
+        c.targetX=Math.random()*(width-border*2)+border;
+        c.targetY=Math.random()*(height-border*2)+border;
+        c.lastMove=Date.now();
+      }
+      let dx=c.targetX-c.x, dy=c.targetY-c.y, len=Math.hypot(dx,dy);
+      if(len>0){dx/=len; dy/=len;}
+      c.x+=dx*c.speed; c.y+=dy*c.speed;
+    } else{
+      let dx=player.x-c.x, dy=player.y-c.y, len=Math.hypot(dx,dy); if(len>0){dx/=len;dy/=len;}
+      c.x+=dx*c.speed; c.y+=dy*c.speed;
+    }
+
+    if(c.shield && Date.now()-c.shieldTime>5000)c.shield=false;
+    if(distance(c,player)<20) endGame();
+  });
+
+  // Orbit weapon
+  if(orbitWeapon){
+    let progress=(Date.now()-orbitWeapon.start)/orbitWeapon.duration;
+    orbitWeapon.angle=progress*2*Math.PI;
+    if(progress>=1) orbitWeapon=null;
+  }
+
+  // Toss projectiles
+  tosses.forEach(t=>{ t.x+=t.vx; t.y+=t.vy; t.angle+=0.3; });
+  tosses=tosses.filter(t=>t.x>border && t.x<width-border && t.y>border && t.y<height-border);
+
+  // Orange pellets
+  orangePellets.forEach(p=>{
+    p.x+=p.vx; p.y+=p.vy;
+    if(distance(p,player)<20){stunEndTime=Date.now()+750; p.hit=true;}
+  });
+  orangePellets=orangePellets.filter(p=>!p.hit && p.x>border && p.x<width-border && p.y>border && p.y<height-border);
+
+  // Collisions: orbit
+  if(orbitWeapon){
+    let wx=player.x+Math.cos(orbitWeapon.angle)*60, wy=player.y+Math.sin(orbitWeapon.angle)*60;
+    circles.forEach(c=>{
+      if(!c.shield && (!c.spawnTime || Date.now()-c.spawnTime>500) && distance(c,{x:wx,y:wy})<25){c.hp--; if(c.hp<=0){killCircle(c);}}
+    });
+  }
+
+  // Collisions: toss
+  tosses.forEach(t=>{
+    circles.forEach(c=>{
+      if(!c.shield && (!c.spawnTime || Date.now()-c.spawnTime>500) && distance(c,t)<25){c.hp--; if(c.hp<=0){killCircle(c);}}
+    });
+  });
+}
+
+function killCircle(c){
+  if(c.type==='red'){for(let i=0;i<4;i++) spawnCircle('yellow',true);}
+  if(c.type==='copper') copperExists=false;
+  score+=10; circles=circles.filter(x=>x!==c);
+}
+
+function endGame(){gameOver=true; document.getElementById("finalScore").innerText="Score: "+score; document.getElementById("gameOver").style.display="block";}
+
+function draw(){
+  ctx.clearRect(0,0,width,height);
+  // Arena
+  ctx.strokeStyle="white"; ctx.lineWidth=5; ctx.strokeRect(border,border,width-border*2,height-border*2);
+
+  // Player
+  ctx.fillStyle="blue"; ctx.beginPath();
+  for(let i=0;i<6;i++){let angle=i*Math.PI/3; let x=player.x+player.size*Math.cos(angle); let y=player.y+player.size*Math.sin(angle); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);}
+  ctx.closePath(); ctx.fill();
+
+  // Orbit weapon
+  if(orbitWeapon){ let wx=player.x+Math.cos(orbitWeapon.angle)*60; let wy=player.y+Math.sin(orbitWeapon.angle)*60;
+    ctx.save(); ctx.translate(wx,wy); ctx.rotate(orbitWeapon.angle); ctx.fillStyle="red"; ctx.fillRect(-20,-5,40,10); ctx.restore();
+  }
+
+  // Tosses
+  tosses.forEach(t=>{ ctx.save(); ctx.translate(t.x,t.y); ctx.rotate(t.angle); ctx.fillStyle="red"; ctx.fillRect(-20,-5,40,10); ctx.restore(); });
+
+  // Orange pellets
+  orangePellets.forEach(p=>{ctx.fillStyle='orange'; ctx.beginPath(); ctx.arc(p.x,p.y,8,0,Math.PI*2); ctx.fill();});
+
+  // Enemies
+  circles.forEach(c=>{ctx.fillStyle=c.type; ctx.beginPath(); ctx.arc(c.x,c.y,20,0,Math.PI*2); ctx.fill();
+    if(c.shield){ctx.strokeStyle='lightblue'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(c.x,c.y,25,0,Math.PI*2); ctx.stroke();}
+  });
+
+  // Score and rules
+  ctx.fillStyle="white"; ctx.font="20px Arial";
+  ctx.fillText("Score: "+score,50,height-50);
+  ctx.fillText("Rules: WASD=Move | F=Orbit | G=Toss | Kill & Survive",50,height-25);
+
+  // Cooldown bars
+  let fCooldown = Math.min(1,(Date.now()-orbitCooldown)/1000);
+  let gCooldown = Math.min(1,(Date.now()-tossCooldown)/7000);
+  ctx.fillStyle='red'; ctx.fillRect(50,height-80,100*fCooldown,10);
+  ctx.fillStyle='orange'; ctx.fillRect(50,height-65,100*gCooldown,10);
+}
+
+function loop(){update(); draw(); requestAnimationFrame(loop);}
+resetGame(); loop();
+</script>
+</body>
+</html>
